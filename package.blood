@@ -1,0 +1,6 @@
+Package {
+    name: "bhex"
+    version: "0.1.0"
+    entry: "bhex.main"
+    ffi: Ffi { symbols: ["read", "write", "lseek", "open", "close", "isatty"] }
+}
