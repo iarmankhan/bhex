@@ -1,0 +1,192 @@
+namespace bhex
+
+pub struct Options {
+    pub palette: Palette = Palette {},
+    pub path: str = "",
+    pub skip: u64 = 0,
+    pub from_end: bool = false,
+    pub length: u64 = 18446744073709551615u64,
+    pub offset: u64 = 0,
+    pub panels: u64 = 2,
+    pub group: u64 = 1,
+    pub little: bool = false,
+    pub base: u64 = 16,
+    pub chars: bool = true,
+    pub position: bool = true,
+    pub border: str = "unicode",
+    pub table: str = "default",
+    pub color: str = "always",
+    pub squeeze: bool = true,
+    pub error: str = "",
+    pub action: str = "",
+}
+
+priv fn byte_count(raw: str, block: u64) -> Option<u64> {
+    let value = if raw.starts_with("+") { raw[1..] } else { raw }
+    let hex = value.starts_with("0x")
+    let radix: u64 = if hex { 16 } else { 10 }
+    let start: u64 = if hex { 2 } else { 0 }
+    let i = start
+    let n: u64 = 0
+    let limit = 9223372036854775807u64
+    while i < value.len() {
+        let c = std.text.ascii_lower(value.byte(i))
+        let digit: u64 = if c >= '0' && c <= '9' {
+            (c - '0').to_u64()
+        } else if hex && c >= 'a' && c <= 'f' {
+            (c - 'a').to_u64() + 10
+        } else { break }
+        if n > (limit - digit) / radix { return .None }
+        n = n * radix + digit
+        i = i + 1
+    }
+    if i == start || (hex && i < value.len()) { return .None }
+    let multiplier: u64 = match std.text.ascii_lower_str(value[i..].clone()) {
+        "" => 1,
+        "kb" => 1000, "mb" => 1000000, "gb" => 1000000000, "tb" => 1000000000000,
+        "kib" => 1024, "mib" => 1048576, "gib" => 1073741824, "tib" => 1099511627776,
+        "block" | "blocks" => block,
+        _ => return .None,
+    }
+    if multiplier == 0 || n > limit / multiplier { return .None }
+    .Some(n * multiplier)
+}
+
+priv fn max_panels(o: Options, width: u64) -> u64 {
+    let digits: u64 = match o.base { 2 => 8, 16 => 2, _ => 3 }
+    let margin: u64 = if o.position { 10 } else { 1 }
+    let panel_width = 8 * digits + 8 / o.group + 2 + (if o.chars { 8 } else { 0 })
+    if width <= margin { return 1 }
+    std.num.max(1u64, (width - margin) / panel_width)
+}
+
+pub fn parse(args: Vec<str>) -> Options {
+    let o = Options {}
+    let plain = false
+    let border_set = false
+    let color_set = false
+    let panels_set = false
+    let width_set = false
+    let width: u64 = 80
+    let operands = false
+    // Resolve sizes after parsing so --block-size can appear in any position.
+    let block: u64 = 512
+    let length = ""
+    let skip = "0"
+    let offset = "0"
+    let i: u64 = 0
+    while i < args.len() {
+        let arg = args[i]
+        i = i + 1
+        if operands || !arg.starts_with("-") || arg == "-" {
+            if !o.path.is_empty() || arg.is_empty() { o.error = "expected one input file"; return o }
+            o.path = arg.clone()
+            continue
+        }
+        match arg {
+            "--" => { operands = true; continue },
+            "-h" | "--help" => { o.action = "help"; return o },
+            "-V" | "--version" => { o.action = "version"; return o },
+            "-p" | "--plain" => { plain = true; continue },
+            "-e" => { o.little = true; continue },
+            "-P" | "--no-position" => { o.position = false; continue },
+            "--no-characters" => { o.chars = false; continue },
+            "-C" | "--characters" => { o.chars = true; continue },
+            "-v" | "--no-squeezing" => { o.squeeze = false; continue },
+            _ => (),
+        }
+        let split = if arg.starts_with("--") { arg.find("=") ?? arg.len() }
+            else if arg.is_char_boundary(2) { 2u64 } else { arg.len() }
+        let key = arg[..split]
+        let value = if split < arg.len() {
+            let at = if arg.byte(split) == '=' { split + 1 } else { split }
+            arg[at..]
+        } else if i < args.len() {
+            i = i + 1
+            args[i - 1]
+        } else {
+            o.error = "unknown option or missing value: $key"
+            return o
+        }
+        if value.is_empty() { o.error = "missing value for $key"; return o }
+        match key {
+            "-n" | "-l" | "-c" | "--length" | "--bytes" => {
+                if !length.is_empty() { o.error = "length specified more than once" }
+                length = value.clone()
+            },
+            "-s" | "--skip" => skip = value.clone(),
+            "-o" | "--display-offset" => offset = value.clone(),
+            "--block-size" => {
+                block = byte_count(value, 0) ?? 0
+                if block == 0 { o.error = "expected a positive block size" }
+            },
+            "--panels" => {
+                panels_set = true
+                o.panels = if value == "auto" { 0 } else { std.num.parse_u64(value) ?? 0 }
+                if (o.panels == 0 && value != "auto") || o.panels > 65535 { o.error = "invalid panel count" }
+            },
+            "--terminal-width" => {
+                width_set = true
+                width = std.num.parse_u64(value) ?? 0
+                if width == 0 || width > 65535 { o.error = "invalid terminal width" }
+            },
+            "-g" | "--group-size" | "--groupsize" => o.group = match value {
+                "1" => 1, "2" => 2, "4" => 4, "8" => 8,
+                _ => { o.error = "group size must be 1, 2, 4 or 8"; 1 },
+            },
+            "-b" | "--base" => o.base = match value {
+                "2" | "b" | "bin" | "binary" => 2,
+                "8" | "o" | "oct" | "octal" => 8,
+                "10" | "d" | "dec" | "decimal" => 10,
+                "16" | "x" | "hex" | "hexadecimal" => 16,
+                _ => { o.error = "invalid base"; 16 },
+            },
+            "--endianness" => {
+                if value != "little" && value != "big" { o.error = "invalid endianness" }
+                o.little = value == "little"
+            },
+            "--color" => {
+                color_set = true
+                match value {
+                    "always" | "never" | "force" | "auto" => o.color = value.clone(),
+                    _ => o.error = "invalid color mode",
+                }
+            },
+            "--border" => {
+                border_set = true
+                match value {
+                    "unicode" | "ascii" | "none" => o.border = value.clone(),
+                    _ => o.error = "invalid border style",
+                }
+            },
+            "--character-table" => match value {
+                "ascii" | "default" | "codepage-1047" | "codepage-437" | "braille" => o.table = value.clone(),
+                _ => o.error = "unknown character table",
+            },
+            _ => o.error = "unknown option: $key",
+        }
+        if !o.error.is_empty() { return o }
+    }
+    if plain {
+        o.chars = false
+        o.position = false
+        if !border_set { o.border = "none" }
+        if !color_set { o.color = "never" }
+    }
+    if width_set && panels_set { o.error = "cannot combine --panels and --terminal-width"; return o }
+    if !panels_set || o.panels == 0 {
+        o.panels = max_panels(o, width)
+        if !width_set && !panels_set && o.panels > 2 { o.panels = 2 }
+    }
+    o.from_end = skip.starts_with("-")
+    let magnitude = if o.from_end { skip[1..].clone() } else { skip.clone() }
+    let .Some(s) = byte_count(magnitude, block) else { o.error = "invalid skip"; return o }
+    o.skip = s
+    let .Some(d) = byte_count(offset, block) else { o.error = "invalid display offset"; return o }
+    o.offset = d
+    if !length.is_empty() {
+        let .Some(n) = byte_count(length, block) else { o.error = "invalid length"; return o }
+        o.length = n
+    }
+    o
+}

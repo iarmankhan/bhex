@@ -1,0 +1,172 @@
+namespace bhex
+
+priv const RESET: str = "\x1b[39m"
+
+pub struct Palette {
+    pub offset: str = "\x1b[90m",
+    pub zero: str = "\x1b[90m",
+    pub printable: str = "\x1b[36m",
+    pub whitespace: str = "\x1b[32m",
+    pub control: str = "\x1b[32m",
+    pub high: str = "\x1b[33m",
+}
+
+priv fn color(name: str, fallback: str) -> str needs { std.sys.Env } {
+    let value = std.os.env("HEXYL_COLOR_$name") ?? ""
+    if value.starts_with("#") && value.len() == 7 {
+        let rgb: u64 = 0
+        for i in 1..7 {
+            let c = value.byte(i)
+            let n = if c >= '0' && c <= '9' { c - '0' }
+                else if c >= 'a' && c <= 'f' { c - 'a' + 10 }
+                else if c >= 'A' && c <= 'F' { c - 'A' + 10 }
+                else { return fallback.clone() }
+            rgb = rgb * 16 + n.to_u64()
+        }
+        return "\x1b[38;2;${rgb / 65536};${rgb / 256 % 256};${rgb % 256}m"
+    }
+    let names: Vec<str> = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"]
+    for i in 0..names.len() {
+        if value == names[i] { return "\x1b[${30 + i}m" }
+        if value == "bright ${names[i]}" { return "\x1b[${90 + i}m" }
+    }
+    fallback.clone()
+}
+
+pub fn palette() -> Palette needs { std.sys.Env } {
+    let p = Palette {}
+    Palette {
+        offset: color("OFFSET", p.offset),
+        zero: color("NULL", p.zero),
+        printable: color("ASCII_PRINTABLE", p.printable),
+        whitespace: color("ASCII_WHITESPACE", p.whitespace),
+        control: color("ASCII_OTHER", p.control),
+        high: color("NONASCII", p.high),
+    }
+}
+
+priv fn paint(mut out: std.bytes.Bytes, p: Palette, b: u8, mut last: str) {
+    let next = if b == 0 { p.zero } else if b >= 128 { p.high }
+        else if b == 32 || b == 9 || b == 10 || b == 12 || b == 13 { p.whitespace }
+        else if b < 32 || b == 127 { p.control } else { p.printable }
+    if last != next { out.push_str(next); last = next.clone() }
+}
+
+priv fn digits(base: u64) -> u64 {
+    if base == 16 { 2 } else if base == 2 { 8 } else { 3 }
+}
+
+priv fn panel_width(opt: Options) -> u64 { 8 * digits(opt.base) + 8 / opt.group + 1 }
+
+priv fn repeat(mut out: std.bytes.Bytes, s: str, n: u64) {
+    for i in 0..n { out.push_str(s) }
+}
+
+pub fn border(mut out: std.bytes.Bytes, opt: Options, top: bool) {
+    if opt.border == "none" { return }
+    let ascii = opt.border == "ascii"
+    let bar = if ascii { "-" } else { "─" }
+    let join = if ascii { "+" } else if top { "┬" } else { "┴" }
+    out.push_str(if ascii { "+" } else if top { "┌" } else { "└" })
+    if opt.position { repeat(mut out, bar, 8); out.push_str(join) }
+    for i in 0..opt.panels {
+        if i > 0 { out.push_str(join) }
+        repeat(mut out, bar, panel_width(opt))
+    }
+    if opt.chars {
+        for i in 0..opt.panels { out.push_str(join); repeat(mut out, bar, 8) }
+    }
+    out.push_str(if ascii { "+\n" } else if top { "┐\n" } else { "┘\n" })
+}
+
+priv fn number(mut out: std.bytes.Bytes, value: u64, base: u64, width: u64) {
+    let alphabet = "0123456789abcdef"
+    let n = value
+    let div: u64 = 1
+    for i in 1..width { div = div * base }
+    while n / div >= base { div = div * base }
+    while div > 0 {
+        out.push_byte(alphabet.byte(n / div))
+        n = n % div
+        div = div / base
+    }
+}
+
+priv fn empty_row(mut out: std.bytes.Bytes, opt: Options) {
+    out.push_str("│")
+    if opt.position { out.push_str("        │") }
+    for i in 0..opt.panels {
+        let label = if i == 0 { " No content" } else { "" }
+        out.push_str(label)
+        repeat(mut out, " ", panel_width(opt) - label.len())
+        out.push_str("│")
+    }
+    if opt.chars { repeat(mut out, "        │", opt.panels) }
+    out.push_byte(10)
+}
+
+priv fn marker(mut out: std.bytes.Bytes, opt: Options) {
+    if opt.color == "always" { out.push_str(opt.palette.offset) }
+    out.push_byte('*')
+    if opt.color == "always" { out.push_str(RESET) }
+}
+
+pub fn row(mut out: std.bytes.Bytes, opt: Options, pos: u64, data: [u8], kind: str) {
+    if kind == "empty" { empty_row(mut out, opt); return }
+    let ansi = opt.color == "always"
+    let edge = if opt.border == "none" { " " } else if opt.border == "ascii" { "|" } else { "│" }
+    let join = if opt.border == "unicode" { "┊" } else { edge }
+    out.push_str(edge)
+    if ansi { out.push_str(opt.palette.offset) }
+    if opt.position {
+        if kind == "squeeze" {
+            out.push_byte('*')
+            if ansi { out.push_str(RESET) }
+            repeat(mut out, " ", 7)
+        } else {
+            number(mut out, pos, 16, 8)
+            if ansi { out.push_str(RESET) }
+        }
+        out.push_str(edge)
+    }
+    for panel in 0..opt.panels {
+        let last = ""
+        if panel > 0 { out.push_str(join) }
+        for i in 0..8 {
+            if i % opt.group == 0 {
+                if panel == 0 && i == 0 && !opt.position && kind != "data" { marker(mut out, opt) }
+                else { out.push_byte(32) }
+            }
+            let at = panel * 8 + i
+            if at < data.len() {
+                let start = at - i % opt.group
+                let end = std.num.min(start + opt.group, data.len())
+                let b = data[if opt.little { end - 1 - (at - start) } else { at }]
+                if ansi { paint(mut out, opt.palette, b, mut last) }
+                number(mut out, b.to_u64(), opt.base, digits(opt.base))
+            } else {
+                repeat(mut out, " ", digits(opt.base))
+            }
+        }
+        if ansi { out.push_str(RESET) }
+        out.push_byte(32)
+    }
+    out.push_str(edge)
+    if opt.chars {
+        for panel in 0..opt.panels {
+            let last = ""
+            if panel > 0 { out.push_str(join) }
+            for i in 0..8 {
+                let at = panel * 8 + i
+                if at < data.len() {
+                    let b = data[at]
+                    if ansi { paint(mut out, opt.palette, b, mut last) }
+                    glyph(mut out, b, opt.table)
+                } else { out.push_byte(32) }
+            }
+            if ansi { out.push_str(RESET) }
+        }
+        out.push_str(edge)
+    }
+    out.push_byte(10)
+}
