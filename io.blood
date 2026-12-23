@@ -28,4 +28,3 @@ pub fn output(data: [u8]) needs { std.os.Libc } fails { WriteError } {
         pos = pos + n.to_u64()
     }
 }
-

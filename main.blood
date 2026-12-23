@@ -3,7 +3,7 @@ namespace bhex
 priv const HELP: str = "Usage: bhex [OPTIONS] [FILE]\nRead standard input when FILE is omitted.\n  -n, --length N      limit bytes\n  -s, --skip N        skip bytes (negative from file end)\n  -g, --group-size N  group 1, 2, 4 or 8 bytes\n  -e                  little-endian groups\n  -p, --plain         only byte values\n  -v, --no-squeezing  show repeated rows\n  --base binary|octal|decimal|hexadecimal\n  --color always|never|auto|force\n  --character-table default|ascii|codepage-437|codepage-1047|braille\n  --panels N  --display-offset N  --no-characters  --no-position\n"
 
 priv fn start_at(fd: i32, opt: Options) -> u64 needs { std.os.Libc } fails { std.os.Errno } {
-    if opt.skip == 0 { return 0 }
+    if opt.skip == 0 && !opt.from_end { return 0 }
     if opt.skip > 9223372036854775807u64 { fail std.os.Errno { code: std.os.EINVAL } }
     let off = opt.skip.to_i64()
     let pos = provide { std.os.FdAtSys } {
@@ -30,8 +30,8 @@ priv fn display(fd: i32, opt: Options) -> u8 needs { std.os.Libc } fails { std.o
         },
     }
     let limit = 18446744073709551615u64
-    if start > limit - opt.offset || opt.panels == 0 || opt.panels > 4096 {
-        std.os.write_stderr("bhex: offset or panel count out of range\n")
+    if start > limit - opt.offset {
+        std.os.write_stderr("bhex: offset out of range\n")
         return 1
     }
     let pos = start + opt.offset
@@ -54,10 +54,10 @@ priv fn display(fd: i32, opt: Options) -> u8 needs { std.os.Libc } fails { std.o
             let end = std.num.min(at + width, total)
             let data = buf.view_range(at, end)
             if opt.squeeze && std.bytes.cmp(data, prev) is .Equal {
-                if !squeezed { row(mut out, opt, pos, "", "squeeze") }
+                if !squeezed { row(mut out, opt, pos, "", .Squeeze) }
                 squeezed = true
             } else {
-                row(mut out, opt, pos, data, "data")
+                row(mut out, opt, pos, data, .Data)
                 squeezed = false
                 if opt.squeeze { prev.clear(); prev.push_bytes(data) }
             }
@@ -74,8 +74,8 @@ priv fn display(fd: i32, opt: Options) -> u8 needs { std.os.Libc } fails { std.o
         if pending > 0 { buf.copy_within(0, at, pending) }
         if !out.is_empty() { output(out)?; out.clear() }
     }
-    if pos == start + opt.offset { row(mut out, opt, pos, "", "empty") }
-    if squeezed { row(mut out, opt, pos, "", "end") }
+    if pos == start + opt.offset { row(mut out, opt, pos, "", .Empty) }
+    if squeezed { row(mut out, opt, pos, "", .End) }
     border(mut out, opt, false)
     output(out)?
     0

@@ -95,13 +95,9 @@ priv fn number(mut out: std.bytes.Bytes, value: u64, base: u64, width: u64) {
 priv fn empty_row(mut out: std.bytes.Bytes, opt: Options) {
     out.push_str("│")
     if opt.position { out.push_str("        │") }
-    for i in 0..opt.panels {
-        let label = if i == 0 { " No content" } else { "" }
-        out.push_str(label)
-        repeat(mut out, " ", panel_width(opt) - label.len())
-        out.push_str("│")
-    }
-    if opt.chars { repeat(mut out, "        │", opt.panels) }
+    // hexyl's empty warning has fixed widths even with custom grouping.
+    out.push_str(" No content              │                         │")
+    if opt.chars { out.push_str("        │        │") }
     out.push_byte(10)
 }
 
@@ -111,20 +107,27 @@ priv fn marker(mut out: std.bytes.Bytes, opt: Options) {
     if opt.color == "always" { out.push_str(RESET) }
 }
 
-pub fn row(mut out: std.bytes.Bytes, opt: Options, pos: u64, data: [u8], kind: str) {
-    if kind == "empty" { empty_row(mut out, opt); return }
+@derive(Copy)
+pub enum Row { Data, Empty, Squeeze, End }
+
+pub fn row(mut out: std.bytes.Bytes, opt: Options, pos: u64, data: [u8], kind: Row) {
+    if kind is .Empty { empty_row(mut out, opt); return }
     let ansi = opt.color == "always"
     let edge = if opt.border == "none" { " " } else if opt.border == "ascii" { "|" } else { "│" }
     let join = if opt.border == "unicode" { "┊" } else { edge }
     out.push_str(edge)
     if ansi { out.push_str(opt.palette.offset) }
     if opt.position {
-        if kind == "squeeze" {
+        if kind is .Squeeze {
             out.push_byte('*')
             if ansi { out.push_str(RESET) }
             repeat(mut out, " ", 7)
         } else {
-            number(mut out, pos, 16, 8)
+            // Addresses expand in whole bytes above 4 GiB.
+            let width: u64 = 8
+            let high = pos >> 32
+            while high > 0 { width = width + 2; high = high >> 8 }
+            number(mut out, pos, 16, width)
             if ansi { out.push_str(RESET) }
         }
         out.push_str(edge)
@@ -134,7 +137,7 @@ pub fn row(mut out: std.bytes.Bytes, opt: Options, pos: u64, data: [u8], kind: s
         if panel > 0 { out.push_str(join) }
         for i in 0..8 {
             if i % opt.group == 0 {
-                if panel == 0 && i == 0 && !opt.position && kind != "data" { marker(mut out, opt) }
+                if panel == 0 && i == 0 && !opt.position && !(kind is .Data) { marker(mut out, opt) }
                 else { out.push_byte(32) }
             }
             let at = panel * 8 + i

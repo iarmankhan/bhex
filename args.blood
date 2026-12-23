@@ -123,7 +123,7 @@ pub fn parse(args: Vec<str>) -> Options {
             "--panels" => {
                 panels_set = true
                 o.panels = if value == "auto" { 0 } else { std.num.parse_u64(value) ?? 0 }
-                if (o.panels == 0 && value != "auto") || o.panels > 65535 { o.error = "invalid panel count" }
+                if (o.panels == 0 && value != "auto") || o.panels > 4096 { o.error = "invalid panel count" }
             },
             "--terminal-width" => {
                 width_set = true
