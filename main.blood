@@ -38,7 +38,7 @@ priv fn display(fd: i32, opt: Options) -> u8 needs { std.os.Libc } fails { std.o
     let width = opt.panels * 8
     let buf = std.bytes.Bytes.zeroed(65536)
     let out = std.bytes.Bytes.new()
-    let prev = std.bytes.Bytes.new()
+    let repeated: Option<u8> = .None
     let pending: u64 = 0
     let left = opt.length
     let squeezed = false
@@ -53,13 +53,17 @@ priv fn display(fd: i32, opt: Options) -> u8 needs { std.os.Libc } fails { std.o
         while at < total && (done || total - at >= width) {
             let end = std.num.min(at + width, total)
             let data = buf.view_range(at, end)
-            if opt.squeeze && std.bytes.cmp(data, prev) is .Equal {
+            // Only uniform rows can be squeezed. A repeated multi-byte
+            // pattern (e.g. addresses in a jump table) must remain visible.
+            let uniform = opt.squeeze && data.len() == width &&
+                std.bytes.count_byte(data, data[0]) == width
+            if uniform && repeated is .Some(b) && b == data[0] {
                 if !squeezed { row(mut out, opt, pos, "", .Squeeze) }
                 squeezed = true
             } else {
                 row(mut out, opt, pos, data, .Data)
                 squeezed = false
-                if opt.squeeze { prev.clear(); prev.push_bytes(data) }
+                repeated = if uniform { .Some(data[0]) } else { .None }
             }
             if data.len() > limit - pos {
                 std.os.write_stderr("bhex: display offset overflow\n")

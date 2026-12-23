@@ -19,6 +19,11 @@ runner=$(jq -ser '.[] | select(.target.name=="integration_tests" and .executable
 binary=$(jq -ser '.[] | select(.target.name=="hexyl" and .target.kind==["bin"] and .executable!=null) | .executable' artifacts.jsonl)
 test -x "$runner"
 test -x "$binary"
+# An executable may contain consecutive copies of a multi-byte pattern.
+# Only single-byte runs should collapse, even when whole rows are equal.
+printf "%s" "abcdabcdabcdabcdabcdabcdabcdabcd" > repeated.bin
+"$binary" --color=never repeated.bin > expected
+"$candidate" --color=never repeated.bin | cmp expected -
 install -m755 "$candidate" "$binary"
 cmp "$candidate" "$binary"
 "$runner"

@@ -23,7 +23,7 @@ printf 'hello\n' | ./bhex --color=never --panels=1
 └────────┴─────────────────────────┴────────┘
 ```
 
-By default identical consecutive full rows collapse to a marker. Use `-v` to print every row, `-p` for plain output, or `--base binary` for bits. Negative skips require seekable input.
+By default consecutive full rows filled with the same byte collapse to a marker. Use `-v` to print every row, `-p` for plain output, or `--base binary` for bits. Negative skips require seekable input.
 
 ## Compatibility
 
