@@ -13,11 +13,12 @@ git checkout -q FETCH_HEAD
 unset NO_COLOR
 export CARGO_TARGET_DIR="$work/target"
 cargo test --locked
-harness=(target/debug/deps/integration_tests-*)
-# Cargo also creates dependency metadata files next to the executable.
-for file in "${harness[@]}"; do
-    if [[ -x "$file" ]]; then runner=$file; fi
-done
-install -m755 "$candidate" target/debug/hexyl
-cmp "$candidate" target/debug/hexyl
-"${runner:?missing integration test executable}"
+# Ask Cargo for the paths. The artifact layout differs across toolchains.
+cargo test --locked --no-run --test integration_tests --message-format=json > artifacts.jsonl
+runner=$(jq -ser '.[] | select(.target.name=="integration_tests" and .executable!=null) | .executable' artifacts.jsonl)
+binary=$(jq -ser '.[] | select(.target.name=="hexyl" and .target.kind==["bin"] and .executable!=null) | .executable' artifacts.jsonl)
+test -x "$runner"
+test -x "$binary"
+install -m755 "$candidate" "$binary"
+cmp "$candidate" "$binary"
+"$runner"
