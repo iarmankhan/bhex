@@ -1,0 +1,8 @@
+hexyl d652f8b3243617e4892f1e9df403a6b930cf5a396b696964a7c32b842285cfff
+bhex 05eb836aa0f2887b4c928687b55c933e49c4ae14472a9bf82c62821c85c40a64
+header: 1.173 ms vs 0.625 ms (-46.7%)
+page: 1.133 ms vs 0.671 ms (-40.8%)
+full: 25.005 ms vs 23.843 ms (-4.6%)
+color: 0.906 ms vs 0.591 ms (-34.7%)
+little: 2.392 ms vs 2.067 ms (-13.6%)
+zeros: 1.327 ms vs 0.899 ms (-32.2%)

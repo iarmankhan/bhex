@@ -3,6 +3,8 @@
 # in the integration test harness, so run the compiled harness directly.
 set -euo pipefail
 candidate=$(realpath "${1:-./bhex}")
+benchmark=$(realpath "$(dirname "$0")/benchmark.py")
+report=$(realpath -m "${2:-benchmark.csv}")
 test -x "$candidate"
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
@@ -27,3 +29,10 @@ printf "%s" "abcdabcdabcdabcdabcdabcdabcdabcd" > repeated.bin
 install -m755 "$candidate" "$binary"
 cmp "$candidate" "$binary"
 "$runner"
+
+# Benchmark release binaries after the unmodified integration suite passes.
+if [[ -n ${2:-} ]]; then
+    cargo build --release --locked
+    python3 "$benchmark" target/release/hexyl "$candidate" > "$work/results.csv"
+    cp "$work/results.csv" "$report"
+fi
