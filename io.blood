@@ -1,0 +1,31 @@
+namespace bhex
+
+@derive(Copy)
+pub struct WriteError { code: i32 }
+
+pub fn read(fd: i32, mut buf: [u8]) -> u64 needs { std.os.Libc } fails { std.os.Errno } {
+    loop {
+        let n = try { std.os.Libc.read(fd, mut buf)? } catch {
+            std.os.Errno { code } => {
+                if code == std.os.EINTR { continue }
+                fail std.os.Errno { code }
+            },
+        }
+        return n.to_u64()
+    }
+}
+
+pub fn output(data: [u8]) needs { std.os.Libc } fails { WriteError } {
+    let pos: u64 = 0
+    while pos < data.len() {
+        let n = try { std.os.Libc.write(1, data[pos..])? } catch {
+            std.os.Errno { code } => {
+                if code == std.os.EINTR { continue }
+                fail WriteError { code }
+            },
+        }
+        if n == 0 { fail WriteError { code: std.os.EIO } }
+        pos = pos + n.to_u64()
+    }
+}
+
