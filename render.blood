@@ -136,7 +136,7 @@ pub fn row(mut out: std.bytes.Bytes, opt: Options, pos: u64, data: [u8], kind: R
         let last = ""
         if panel > 0 { out.push_str(join) }
         for i in 0..8 {
-            if i % opt.group == 0 {
+            if opt.group == 1 || i % opt.group == 0 {
                 if panel == 0 && i == 0 && !opt.position && !(kind is .Data) { marker(mut out, opt) }
                 else { out.push_byte(32) }
             }
@@ -146,7 +146,13 @@ pub fn row(mut out: std.bytes.Bytes, opt: Options, pos: u64, data: [u8], kind: R
                 let end = std.num.min(start + opt.group, data.len())
                 let b = data[if opt.little { end - 1 - (at - start) } else { at }]
                 if ansi { paint(mut out, opt.palette, b, mut last) }
-                number(mut out, b.to_u64(), opt.base, digits(opt.base))
+                if opt.base == 16 {
+                    let hex = "0123456789abcdef"
+                    out.push_byte(hex.byte((b >> 4).to_u64()))
+                    out.push_byte(hex.byte((b & 15).to_u64()))
+                } else {
+                    number(mut out, b.to_u64(), opt.base, digits(opt.base))
+                }
             } else {
                 repeat(mut out, " ", digits(opt.base))
             }
@@ -156,6 +162,7 @@ pub fn row(mut out: std.bytes.Bytes, opt: Options, pos: u64, data: [u8], kind: R
     }
     out.push_str(edge)
     if opt.chars {
+        let standard = opt.table == "default"
         for panel in 0..opt.panels {
             let last = ""
             if panel > 0 { out.push_str(join) }
@@ -164,7 +171,7 @@ pub fn row(mut out: std.bytes.Bytes, opt: Options, pos: u64, data: [u8], kind: R
                 if at < data.len() {
                     let b = data[at]
                     if ansi { paint(mut out, opt.palette, b, mut last) }
-                    glyph(mut out, b, opt.table)
+                    if standard { default_glyph(mut out, b) } else { glyph(mut out, b, opt.table) }
                 } else { out.push_byte(32) }
             }
             if ansi { out.push_str(RESET) }

@@ -38,6 +38,14 @@ priv fn ebcdic(b: u8) -> u8 {
     }
 }
 
+pub fn default_glyph(mut out: std.bytes.Bytes, b: u8) {
+    if b >= 32 && b <= 126 { out.push_byte(b) }
+    else if b == 0 { out.push_str("⋄") }
+    else if b == 9 || b == 10 || b == 12 || b == 13 { out.push_byte('_') }
+    else if b < 128 { out.push_str("•") }
+    else { out.push_str("×") }
+}
+
 pub fn glyph(mut out: std.bytes.Bytes, b: u8, table: str) {
     if table == "codepage-1047" { out.push_byte(ebcdic(b)); return }
     if table == "codepage-437" { out.push_str(PC[b.to_u64()]); return }
@@ -56,7 +64,5 @@ pub fn glyph(mut out: std.bytes.Bytes, b: u8, table: str) {
                 out.push_str(s)
             },
         }
-    } else if b == 9 || b == 10 || b == 12 || b == 13 { out.push_byte('_') }
-    else if b < 128 { out.push_str("•") }
-    else { out.push_str("×") }
+    }
 }
